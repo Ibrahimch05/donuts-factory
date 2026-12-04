@@ -1,0 +1,561 @@
+/* src/styles/product.css */
+
+/* ============================================================
+   BASE — aligné sur la landing "Fondant"
+   ============================================================ */
+html.product-page {
+  scroll-behavior: smooth;
+  overflow-y: scroll;
+  overflow-x: hidden;
+  height: auto;
+  min-height: 100vh;
+  color-scheme: light;
+}
+
+body.product-page {
+  margin: 0;
+  min-height: 100vh;
+  color: #2b1612;
+  background: #f9cdd3;
+  background-image:
+    radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(70, 25, 20, 0.15)),
+    linear-gradient(160deg, #f9cdd3 0%, #fdeee4 70%);
+  background-attachment: fixed;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Variables locales */
+body.product-page {
+  --ink: #2b1612;
+  --mut: #6b4640;
+  --cream: #fff4e8;
+  --pink: #f9cdd3;
+  --peach: #fdeee4;
+  --accent: #d7263d;
+}
+
+/* ============================================================
+   SCROLLBAR
+   ============================================================ */
+html.product-page::-webkit-scrollbar {
+  width: 10px;
+}
+html.product-page::-webkit-scrollbar-track {
+  background: rgba(43, 22, 18, 0.04);
+}
+html.product-page::-webkit-scrollbar-thumb {
+  background: rgba(43, 22, 18, 0.25);
+  border-radius: 5px;
+}
+html.product-page::-webkit-scrollbar-thumb:hover {
+  background: var(--ink);
+}
+
+/* ============================================================
+   TOPBAR
+   ============================================================ */
+.product-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px clamp(20px, 4vw, 56px);
+  background: rgba(253, 238, 228, 0.75);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(43, 22, 18, 0.08);
+}
+
+.product-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  text-decoration: none;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  transition: opacity 0.2s ease;
+}
+.product-back:hover {
+  opacity: 0.6;
+}
+
+.product-cart-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--ink);
+  color: var(--cream);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 10px 16px;
+  border-radius: 99px;
+  transition: transform 0.25s ease;
+}
+.product-cart-link:hover {
+  transform: translateY(-2px);
+}
+.product-cart-link span {
+  display: inline-block;
+  min-width: 18px;
+  text-align: center;
+  font-weight: 700;
+}
+
+/* ============================================================
+   LAYOUT
+   ============================================================ */
+.product-main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 64px clamp(20px, 4vw, 56px) 100px;
+}
+
+/* ============================================================
+   HERO (image + info)
+   ============================================================ */
+.product-hero {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 64px;
+  align-items: center;
+  margin-bottom: 100px;
+}
+
+.product-hero__image {
+  position: relative;
+  border-radius: 28px;
+  overflow: hidden;
+  aspect-ratio: 1 / 1;
+  background: linear-gradient(135deg, var(--peach), var(--pink));
+  box-shadow:
+    0 4px 8px rgba(43, 22, 18, 0.04),
+    0 24px 60px rgba(43, 22, 18, 0.15);
+  cursor: zoom-in;
+}
+.product-hero__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.product-hero__image:hover img {
+  transform: scale(1.06);
+}
+
+.product-hero__info {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.product-hero__eyebrow {
+  display: inline-block;
+  align-self: flex-start;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+  padding: 6px 14px;
+  background: var(--peach);
+  border-radius: 99px;
+}
+
+.product-hero__title {
+  margin: 0;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: clamp(2.6rem, 6vw, 5rem);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.92;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.product-hero__price {
+  margin: 0;
+  display: inline-block;
+  align-self: flex-start;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 8px 18px;
+  background: var(--peach);
+  border-radius: 99px;
+  letter-spacing: -0.01em;
+}
+
+.product-hero__desc {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.6;
+  color: var(--mut);
+  max-width: 540px;
+}
+
+/* ============================================================
+   BOUTONS
+   ============================================================ */
+.product-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 24px;
+  background: var(--cream);
+  border: 1.5px solid var(--ink);
+  border-radius: 99px;
+  color: var(--ink);
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.25s ease, color 0.25s ease, transform 0.2s ease;
+}
+.product-btn:hover {
+  background: var(--ink);
+  color: var(--cream);
+  transform: translateY(-2px);
+}
+
+.product-btn--primary {
+  align-self: flex-start;
+  margin-top: 12px;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--cream);
+  padding: 16px 32px;
+  font-size: 1rem;
+}
+.product-btn--primary:hover {
+  filter: brightness(1.15);
+  color: var(--cream);
+}
+.product-btn--primary.is-added {
+  background: #2ecc71;
+  border-color: #2ecc71;
+  color: #fff;
+}
+
+/* ============================================================
+   TITRES DE SECTION
+   ============================================================ */
+.product-section-title {
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: clamp(1.4rem, 2.4vw, 1.8rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  margin: 0 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--ink);
+  text-transform: uppercase;
+}
+.product-section-title::after {
+  content: '';
+  flex: 1;
+  height: 1.5px;
+  background: rgba(43, 22, 18, 0.15);
+}
+
+.product-gallery,
+.product-ingredients,
+.product-specs {
+  margin-bottom: 100px;
+}
+
+/* ============================================================
+   GALERIE
+   ============================================================ */
+.product-gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+}
+.product-gallery__item {
+  display: block;
+  aspect-ratio: 1 / 1;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--cream);
+  box-shadow:
+    0 2px 4px rgba(43, 22, 18, 0.04),
+    0 8px 24px rgba(43, 22, 18, 0.08);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+.product-gallery__item:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    0 4px 8px rgba(43, 22, 18, 0.06),
+    0 16px 40px rgba(43, 22, 18, 0.16);
+}
+.product-gallery__item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.5s ease;
+}
+.product-gallery__item:hover img {
+  transform: scale(1.06);
+}
+
+/* ============================================================
+   INGRÉDIENTS
+   ============================================================ */
+.product-ingredients__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 24px;
+}
+.product-ingredients__col {
+  background: var(--cream);
+  border-radius: 24px;
+  padding: 28px 30px;
+  box-shadow:
+    0 2px 4px rgba(43, 22, 18, 0.04),
+    0 8px 24px rgba(43, 22, 18, 0.06);
+}
+.product-ingredients__cat {
+  margin: 0 0 18px;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  padding-bottom: 14px;
+  border-bottom: 1.5px solid rgba(43, 22, 18, 0.1);
+  color: var(--accent);
+}
+.product-ingredients ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.product-ingredients li {
+  position: relative;
+  padding-left: 20px;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--mut);
+}
+.product-ingredients li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ============================================================
+   CARACTÉRISTIQUES
+   ============================================================ */
+.product-specs__list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.product-specs__row {
+  padding: 20px 22px;
+  background: var(--cream);
+  border-radius: 18px;
+  box-shadow:
+    0 2px 4px rgba(43, 22, 18, 0.04),
+    0 8px 24px rgba(43, 22, 18, 0.06);
+  transition: transform 0.2s ease;
+}
+.product-specs__row:hover {
+  transform: translateY(-2px);
+}
+.product-specs__row dt {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--mut);
+  margin-bottom: 6px;
+}
+.product-specs__row dd {
+  margin: 0;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ============================================================
+   VOUS AIMEREZ AUSSI
+   ============================================================ */
+.product-related {
+  margin-bottom: 80px;
+}
+.product-related__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+}
+.product-related__card {
+  display: block;
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--cream);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow:
+    0 2px 4px rgba(43, 22, 18, 0.04),
+    0 8px 24px rgba(43, 22, 18, 0.08);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+.product-related__card:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    0 4px 8px rgba(43, 22, 18, 0.06),
+    0 16px 40px rgba(43, 22, 18, 0.16);
+}
+.product-related__image {
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--peach), var(--pink));
+}
+.product-related__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.4s ease;
+}
+.product-related__card:hover .product-related__image img {
+  transform: scale(1.06);
+}
+.product-related__info {
+  padding: 16px 18px 20px;
+}
+.product-related__info h3 {
+  margin: 0 0 6px;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.product-related__info p {
+  margin: 0;
+  display: inline-block;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 4px 10px;
+  background: var(--peach);
+  border-radius: 99px;
+}
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+.product-footer {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px clamp(20px, 4vw, 56px);
+  border-top: 1px solid rgba(43, 22, 18, 0.1);
+  text-align: center;
+}
+
+/* ============================================================
+   NOT FOUND
+   ============================================================ */
+.product-notfound {
+  max-width: 500px;
+  margin: 160px auto;
+  padding: 40px;
+  text-align: center;
+}
+.product-notfound h1 {
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin: 0 0 16px;
+}
+.product-notfound p {
+  color: var(--mut);
+  margin: 0 0 24px;
+}
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width: 960px) {
+  .product-hero {
+    grid-template-columns: 1fr;
+    gap: 32px;
+    margin-bottom: 60px;
+  }
+  .product-main {
+    padding: 32px 20px 80px;
+  }
+  .product-topbar {
+    padding: 14px 20px;
+  }
+  .product-gallery,
+  .product-ingredients,
+  .product-specs {
+    margin-bottom: 60px;
+  }
+  .product-section-title {
+    font-size: 1.3rem;
+    margin-bottom: 20px;
+  }
+}
+
+@media (max-width: 720px) {
+  .product-hero__title {
+    font-size: clamp(2rem, 9vw, 3rem);
+  }
+  .product-hero__price {
+    font-size: 1rem;
+    padding: 6px 14px;
+  }
+  .product-hero__desc {
+    font-size: 0.95rem;
+  }
+  .product-gallery__grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .product-ingredients__col {
+    padding: 20px;
+  }
+  .product-btn--primary {
+    width: 100%;
+    align-self: stretch;
+  }
+  .product-related__grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  html.product-page::-webkit-scrollbar {
+    width: 8px;
+  }
+}

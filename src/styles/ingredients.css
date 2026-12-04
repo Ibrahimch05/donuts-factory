@@ -1,0 +1,225 @@
+/* src/styles/ingredients.css */
+
+/* ============================================================
+   DESKTOP : panneau fixe à gauche (comportement actuel)
+   ============================================================ */
+.ingredients {
+  position: fixed;
+  top: 50%;
+  left: 32px;
+  transform: translateY(-50%);
+  z-index: 55;
+  width: 280px;
+  max-height: 75vh;
+  display: flex;
+  flex-direction: column;
+  background: rgba(10, 10, 14, 0.72);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  color: #fff;
+  font-family: var(--font-body);
+  overflow: hidden;
+  animation: ingredients-slide-in 0.5s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes ingredients-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+}
+
+.ingredients__header {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+}
+
+.ingredients__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+
+.ingredients__subtitle {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  letter-spacing: 0.02em;
+}
+
+/* Bouton fermer : caché sur desktop (le panneau est toujours visible) */
+.ingredients__close {
+  display: none;
+}
+
+.ingredients__body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.ingredients__body::-webkit-scrollbar {
+  width: 4px;
+}
+.ingredients__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ingredients__body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 2px;
+}
+
+.ingredients__section {
+  margin-bottom: 14px;
+}
+.ingredients__section:last-child {
+  margin-bottom: 0;
+}
+
+.ingredients__section-title {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.ingredients__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ingredients__item {
+  position: relative;
+  padding-left: 14px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.ingredients__item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* Bouton toggle : caché sur desktop (inutile, le panneau est fixe) */
+.ingredients-toggle {
+  display: none;
+}
+
+/* ============================================================
+   MOBILE : panneau rétractable + bouton toggle
+   ============================================================ */
+@media (max-width: 720px) {
+  /* Le panneau est caché par défaut et glisse depuis le bas */
+  .ingredients {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    transform: translateY(100%);
+    width: 100%;
+    max-height: 70vh;
+    border-radius: 20px 20px 0 0;
+    border-left: none;
+    border-bottom: none;
+    animation: none;
+    transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+    pointer-events: none;
+  }
+  .ingredients.is-open {
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  .ingredients__header {
+    padding: 18px 20px 14px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .ingredients__title {
+    font-size: 17px;
+    flex: 1;
+  }
+  .ingredients__subtitle {
+    flex-basis: 100%;
+    margin-top: 2px;
+  }
+  .ingredients__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: rgba(255, 255, 255, 0.1);
+    border: none;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin-left: 10px;
+  }
+  .ingredients__close:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  .ingredients__body {
+    padding: 14px 20px 24px;
+  }
+
+  /* ----- Bouton toggle flottant ----- */
+  .ingredients-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    z-index: 56;
+    padding: 10px 16px;
+    background: rgba(10, 10, 14, 0.72);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    color: #fff;
+    font-family: var(--font-body);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.15s ease;
+  }
+  .ingredients-toggle:hover {
+    background: rgba(30, 30, 36, 0.85);
+    transform: translateY(-1px);
+  }
+  .ingredients-toggle.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+}

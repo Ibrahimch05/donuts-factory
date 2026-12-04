@@ -1,0 +1,67 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#stage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+#stage:active {
+  cursor: grabbing;
+}
+
+#label-root,
+#nav-root,
+#hint-root {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.nav,
+button {
+  touch-action: manipulation;
+}
+
+.nav__item,
+.nav__emblem {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ============================================================
+   AUTORISER LE SCROLL SUR LES PAGES SECONDAIRES
+   (la galerie 3D garde overflow: hidden)
+   ============================================================ */
+html.products-page,
+html.product-page {
+  overflow-y: scroll !important;
+  overflow-x: hidden !important;
+  height: auto !important;
+  min-height: 100vh !important;
+}
+
+body.products-page,
+body.product-page {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  height: auto !important;
+  min-height: 100vh !important;
+}

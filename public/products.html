@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fr" class="products-page">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Fondant — La collection</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/bulb.png" type="image/png" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/global.css" />
+    <link rel="stylesheet" href="/src/styles/products.css" />
+  </head>
+  <body class="products-page">
+    <header class="products-topbar">
+      <a class="products-back" href="/">← Fondant</a>
+      <h1 class="products-title">La collection</h1>
+      <div class="products-actions">
+        <a class="products-link" href="/landing.html">Accueil</a>
+        <a class="products-cart-link" href="/#cart" aria-label="Panier">
+          🛒 <span id="products-cart-count">0</span>
+        </a>
+      </div>
+    </header>
+
+    <section class="products-hero">
+      <h2 class="products-hero__title">Toutes nos créations.</h2>
+      <p class="products-hero__subtitle">
+        Brioche dorée, glaçage coulé à la main, décorations uniques.
+        Chaque pièce est préparée le matin même.
+      </p>
+    </section>
+
+    <main id="products-root" class="products-grid"></main>
+
+    <footer class="products-footer">
+      <p>© Fondant — Fait main, avec amour.</p>
+      <a class="products-cta" href="/#glitter">Voir la galerie 3D →</a>
+    </footer>
+
+    <script type="module" src="/src/products.ts"></script>
+  </body>
+</html>
