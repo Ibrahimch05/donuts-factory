@@ -329,7 +329,7 @@ export const DONUTS: DonutDef[] = [
     price: 40,
     spinSpeed: 0.18,
     lighting: 'chrome',
-    env: 'dontouch',
+    env: 'donttouch',
     background: {
       type: 'radial',
       stops: [

@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 
 export type EnvPreset =
-  'warm' | 'pink' | 'chrome' | 'space' | 'relic' | 'dontouch';
+  | 'warm'
+  | 'pink'
+  | 'chrome'
+  | 'space'
+  | 'relic'
+  | 'donttouch';
 
 export function makeEnv(
   pmrem: THREE.PMREMGenerator,
@@ -47,7 +52,7 @@ export function makeEnv(
     addWall(0x0a1a10, [0, 0, 6], [0, PI, 0]);
     addWall(0x152a1a, [-6, 0, 0], [0, PI / 2, 0]);
     addWall(0x1a2a1a, [6, 0, 0], [0, -PI / 2, 0]);
-  } else if (preset === 'dontouch') {
+  } else if (preset === 'donttouch') {
     addWall(0xffaa55, [0, 6, 0], [PI / 2, 0, 0]);
     addWall(0x111133, [0, -6, 0], [-PI / 2, 0, 0]);
     addWall(0xff88bb, [0, 0, -6], [0, 0, 0]);

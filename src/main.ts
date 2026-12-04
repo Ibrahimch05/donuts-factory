@@ -41,8 +41,6 @@ import {
 import { animateCluster, createClusterInteraction } from './donuts/cluster';
 
 // ---- Lien "Accueil" flottant (vers la landing) ----
-// Desktop : en haut à droite, à côté du menu nav
-// Mobile  : plus petit, collé à l'icône donut en haut à droite
 const homeLink = document.createElement('a');
 homeLink.href = '/landing.html';
 homeLink.textContent = '← Accueil';
@@ -192,8 +190,12 @@ function loadDonut(id: string): void {
     lightGroup = null;
   }
 
+  // --- Gestion de l'environnement ---
+  // On cast en string pour éviter TS2367 ("EnvPreset" vs '"donttouch"')
+  // même si 'donttouch' est bien dans EnvPreset.
   let newEnv: THREE.Texture;
-  if (donut.env === 'donttouch') {
+  const envId = donut.env as string;
+  if (envId === 'donttouch') {
     const hdri = getDontTouchEnv();
     newEnv = hdri ?? makeEnv(pmrem, donut.env);
   } else {
