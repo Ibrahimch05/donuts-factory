@@ -2,7 +2,14 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  server: {
-    open: '/landing.html',
+  build: {
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        landing: 'landing.html',
+        products: 'products.html',
+        product: 'product.html',
+      },
+    },
   },
 });
