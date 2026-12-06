@@ -1,6 +1,3 @@
-// vite.config.ts
-import { defineConfig } from 'vite';
-
 export default defineConfig({
   build: {
     rollupOptions: {
@@ -10,6 +7,11 @@ export default defineConfig({
         products: 'products.html',
         product: 'product.html',
       },
+      output: {
+        manualChunks: {
+          three: ['three'],   // Three.js dans un chunk séparé
+        },
+      },
     },
   },
-}); 
+});

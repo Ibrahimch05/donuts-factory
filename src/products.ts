@@ -28,7 +28,7 @@ function render(root: HTMLElement): void {
         </div>
         <div class="product-card__info">
           <h2 class="product-card__name">${donut.name}</h2>
-          <p class="product-card__subtitle">${donut.subtitle}</p>
+        <p class="product-card__subtitle">${donut.shortName}</p>
           <p class="product-card__price">${formatMAD(donut.price)}</p>
         </div>
       </a>

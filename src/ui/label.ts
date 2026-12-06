@@ -16,7 +16,7 @@ export function createLabel(): { update: (donut: DonutDef) => void } {
   return {
     update(donut: DonutDef): void {
       title.textContent = donut.name;
-      subtitle.textContent = donut.subtitle;
+    subtitle.textContent = donut.shortName;
       document.documentElement.style.setProperty('--accent', donut.accent);
     },
   };

@@ -3,9 +3,7 @@ import * as THREE from 'three';
 const R = 1.0;
 const TUBE = 0.46;
 const DOUGH_FLAT = 0.85;
-const INNER_R = R - TUBE;
-const OUTER_R = R + TUBE;
-const TOP_Y = TUBE * DOUGH_FLAT;
+
 
 // ============================================================================
 // PRNG DÉTERMINISTE & BRUIT PROCÉDURAL

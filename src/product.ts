@@ -61,7 +61,7 @@ function renderProduct(root: HTMLElement): void {
           <img src="${info.heroImage}" alt="${donut.name}" />
         </div>
         <div class="product-hero__info">
-          <span class="product-hero__eyebrow">${donut.subtitle}</span>
+          <span class="product-hero__eyebrow">${donut.shortName}</span>
           <h1 class="product-hero__title">${donut.name}</h1>
           <p class="product-hero__price">${formatMAD(donut.price)}</p>
           <p class="product-hero__desc">${info.description}</p>
