@@ -158,6 +158,78 @@
       white-space: nowrap; color: var(--ink);
     }
     .tag i { width: 44px; height: 1.5px; background: var(--ink); }
+
+    /* ============================================================
+       FOOTER "Developed by" — DANS LE FLUX (pas fixed)
+       Apparaît quand on scrolle en bas de page.
+       ============================================================ */
+    #dev-footer-wrap {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 40px 20px max(40px, env(safe-area-inset-bottom, 40px));
+      background: transparent;
+    }
+    #dev-footer {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px 6px 8px;
+      background: rgba(255, 244, 232, 0.85);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(43, 22, 18, 0.12);
+      border-radius: 99px;
+      box-shadow: 0 4px 16px rgba(43, 22, 18, 0.08);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      pointer-events: auto;
+      transition: transform .25s ease, background .25s ease, box-shadow .25s ease;
+      text-decoration: none;
+    }
+    #dev-footer:hover {
+      transform: translateY(-2px);
+      background: rgba(255, 244, 232, 1);
+      box-shadow: 0 6px 20px rgba(43, 22, 18, 0.12);
+    }
+    #dev-footer img {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+      flex-shrink: 0;
+    }
+    #dev-footer span {
+      color: var(--mut);
+      font-weight: 500;
+    }
+    #dev-footer b {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    @media (max-width: 760px) {
+      #dev-footer-wrap {
+        padding: 32px 16px max(32px, env(safe-area-inset-bottom, 32px));
+      }
+      #dev-footer {
+        padding: 5px 12px 5px 6px;
+        gap: 6px;
+        font-size: 11px;
+        max-width: calc(100vw - 24px);
+        white-space: nowrap;
+      }
+      #dev-footer img {
+        width: 18px;
+        height: 18px;
+      }
+    }
+
     @media (max-width: 760px) {
       .tag { display: none; }
       .lede { max-width: none; }
@@ -210,6 +282,22 @@
       <a class="cta" href="/#kpop" style="margin-top: 28px;">DISCOVER THE COLLECTION</a>
     </section>
   </main>
+
+  <!-- ============================================================
+       FOOTER "Developed by" — dans le flux, apparaît en bas de page
+       ============================================================ -->
+  <div id="dev-footer-wrap">
+    <a id="dev-footer"
+       href="https://ibrahimchouikh.com"
+       target="_blank"
+       rel="noopener noreferrer"
+       aria-label="Developed by Ibrahim Chouikh — ibrahimchouikh.com">
+      <img src="/logodev01.png" alt="Ibrahim Chouikh logo" loading="lazy" />
+      <span>Developed by</span>
+      <b>Ibrahim Chouikh</b>
+    </a>
+  </div>
+
   <div class="tag" id="t1"><i></i><span>Hand-poured glaze, set to a snap</span></div>
   <div class="tag" id="t2"><i></i><span>Vanilla bean cream filling</span></div>
 
@@ -233,7 +321,6 @@
       const cam = new T.PerspectiveCamera(30, 1, .1, 60);
       sc.fog = new T.Fog(0xfdeee4, 10, 24);
 
-      // ---------- studio environment ----------
       const pm = new T.PMREMGenerator(rd);
       const es = new T.Scene();
       es.add(new T.Mesh(
@@ -272,7 +359,6 @@
       const pl = new T.PointLight(0xffffff, .8, 14);
       sc.add(key, rim, pl);
 
-      // ---------- noise + surface helpers ----------
       const hs = (x, y, z) => {
         const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
         return s - Math.floor(s);
@@ -443,7 +529,6 @@
         return G;
       }
 
-      // ---------- flavors ----------
       const FLV = [
         { n: 'Strawberry rose', g: 0xe9638a, a: '#f9cdd3', b: '#fdeee4', s: 0xe9638a },
         { n: 'Dark chocolate', g: 0x4b2416, a: '#ecc9ab', b: '#f9eadb', s: 0x3b1d14 },
@@ -454,7 +539,6 @@
       const B = donut(FLV[1].g, mob ? 40 : 80);
       sc.add(H, B);
 
-      // ---------- garnish ----------
       const F = new T.Group(), S = new T.Group();
       sc.add(F, S);
       const sh = new T.Shape();
@@ -539,7 +623,6 @@
       shd.rotation.x = -Math.PI / 2;
       sc.add(shd);
 
-      // ---------- UI ----------
       let fi = 0, gB = 1, gS = 0, garnish = true;
       const gc = new T.Color(FLV[0].g), gb = new T.Color(FLV[1].g);
       const cA = new T.Color(FLV[0].a), cB = new T.Color(FLV[0].b);
@@ -580,7 +663,6 @@
         tp.appendChild(b);
       });
 
-      // ---------- interaction ----------
       let drag = 0, lx = 0, ly = 0, px = 0, py = 0, ux = 0, uy = 0, uvy = 0, idle = 0, sf = 0;
       let port = false, secH = innerHeight;
       const sec = document.querySelector('section');
