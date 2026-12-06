@@ -3,6 +3,29 @@ import { cart, formatMAD, sendOrderToWhatsApp } from '../core/cart';
 
 let mounted = false;
 
+// ✅ Éléments à masquer sur TOUS les écrans (ils passent par-dessus le drawer)
+const HIDE_SELECTORS_ALWAYS = [
+  '#label-root',
+  '#nav-root',
+  '#hint-root',
+  '#view-reel-btn',
+  '#products-btn',
+  '.mini-donut',
+  '[data-cart-hide]',
+];
+
+// ✅ Éléments à masquer UNIQUEMENT sur mobile (le drawer couvre tout l'écran)
+// Sur desktop, on les garde visibles pour que le fond reste joli.
+const HIDE_SELECTORS_MOBILE_ONLY = [
+  '#stage',
+];
+
+// ✅ Ids qui NE DOIVENT JAMAIS être masqués (le panier lui-même)
+const KEEP_IDS = new Set(['cart', 'cart-overlay', 'cart-toggle']);
+
+const isMobile = (): boolean =>
+  window.matchMedia('(max-width: 720px)').matches;
+
 export function mountCartUI(): void {
   if (mounted) return;
   if (document.getElementById('cart')) {
@@ -35,7 +58,9 @@ export function mountCartUI(): void {
       <h2>Panier</h2>
       <button class="cart__close" id="cart-close" aria-label="Fermer">✕</button>
     </header>
-    <ul class="cart__list" id="cart-list"></ul>
+    <div class="cart__body">
+      <ul class="cart__list" id="cart-list"></ul>
+    </div>
     <footer class="cart__footer">
       <div class="cart__total">
         <span>Total</span>
@@ -53,16 +78,107 @@ export function mountCartUI(): void {
   const countEl = $('cart-count');
   const totalEl = $('cart-total');
 
+  // ============================================================
+  // ✅ MASQUAGE INFAILLIBLE (setProperty + important)
+  // ============================================================
+  const hideElement = (el: HTMLElement): void => {
+    if (el.dataset.cartHidden) return;
+    el.dataset.cartHidden = '1';
+
+    el.dataset.prevDisplay = el.style.getPropertyValue('display');
+    el.dataset.prevDisplayPrio = el.style.getPropertyPriority('display');
+    el.dataset.prevVisibility = el.style.getPropertyValue('visibility');
+    el.dataset.prevVisibilityPrio = el.style.getPropertyPriority('visibility');
+    el.dataset.prevOpacity = el.style.getPropertyValue('opacity');
+    el.dataset.prevOpacityPrio = el.style.getPropertyPriority('opacity');
+    el.dataset.prevPointerEvents = el.style.getPropertyValue('pointer-events');
+    el.dataset.prevPointerEventsPrio = el.style.getPropertyPriority('pointer-events');
+
+    el.style.setProperty('display', 'none', 'important');
+    el.style.setProperty('visibility', 'hidden', 'important');
+    el.style.setProperty('opacity', '0', 'important');
+    el.style.setProperty('pointer-events', 'none', 'important');
+  };
+
+  const restoreElement = (el: HTMLElement): void => {
+    if (!el.dataset.cartHidden) return;
+
+    const restore = (prop: string, valKey: string, prioKey: string): void => {
+      const val = el.dataset[valKey] ?? '';
+      const prio = el.dataset[prioKey] ?? '';
+      if (val) {
+        el.style.setProperty(prop, val, prio);
+      } else {
+        el.style.removeProperty(prop);
+      }
+    };
+
+    restore('display', 'prevDisplay', 'prevDisplayPrio');
+    restore('visibility', 'prevVisibility', 'prevVisibilityPrio');
+    restore('opacity', 'prevOpacity', 'prevOpacityPrio');
+    restore('pointer-events', 'prevPointerEvents', 'prevPointerEventsPrio');
+
+    delete el.dataset.cartHidden;
+    delete el.dataset.prevDisplay;
+    delete el.dataset.prevDisplayPrio;
+    delete el.dataset.prevVisibility;
+    delete el.dataset.prevVisibilityPrio;
+    delete el.dataset.prevOpacity;
+    delete el.dataset.prevOpacityPrio;
+    delete el.dataset.prevPointerEvents;
+    delete el.dataset.prevPointerEventsPrio;
+  };
+
+  const hideBackgroundUI = (hide: boolean): void => {
+    // 1️⃣ Toujours masquer les overlays UI qui passeraient par-dessus le drawer
+    HIDE_SELECTORS_ALWAYS.forEach((sel) => {
+      document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+        if (hide) hideElement(el);
+        else restoreElement(el);
+      });
+    });
+
+    // 2️⃣ Sur MOBILE uniquement : masquer aussi le canvas 3D
+    //    (sur desktop on veut voir la scène en arrière-plan)
+    if (isMobile()) {
+      HIDE_SELECTORS_MOBILE_ONLY.forEach((sel) => {
+        document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+          if (hide) hideElement(el);
+          else restoreElement(el);
+        });
+      });
+    }
+
+    // 3️⃣ Filet de sécurité : masquer TOUS les enfants directs du body
+    //    sauf cart, cart-overlay, cart-toggle — MAIS uniquement sur mobile.
+    //    Sur desktop, le drawer ne fait que 400px, on garde le fond visible.
+    if (isMobile()) {
+      Array.from(document.body.children).forEach((child) => {
+        const el = child as HTMLElement;
+        if (KEEP_IDS.has(el.id)) return;
+        if (hide) hideElement(el);
+        else restoreElement(el);
+      });
+    }
+  };
+
   const open = (): void => {
     drawer.classList.add('is-open');
     overlay.classList.add('is-open');
     drawer.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    document.body.classList.add('cart-open');
+    hideBackgroundUI(true);
   };
+
   const close = (): void => {
     drawer.classList.remove('is-open');
     overlay.classList.remove('is-open');
     drawer.setAttribute('aria-hidden', 'true');
-    // Blur focus pour éviter le warning aria-hidden
+    document.body.style.overflow = '';
+    document.body.classList.remove('cart-open');
+    hideBackgroundUI(false);
+
     if (
       document.activeElement instanceof HTMLElement &&
       drawer.contains(document.activeElement)
@@ -70,6 +186,20 @@ export function mountCartUI(): void {
       (document.activeElement as HTMLElement).blur();
     }
   };
+
+  // ✅ Si l'utilisateur redimensionne (mobile → desktop) avec le panier ouvert,
+  //    on rafraîchit l'état pour éviter un canvas masqué ou des boutons visibles.
+  let lastIsMobile = isMobile();
+  window.addEventListener('resize', () => {
+    const nowMobile = isMobile();
+    if (nowMobile !== lastIsMobile) {
+      lastIsMobile = nowMobile;
+      if (drawer.classList.contains('is-open')) {
+        hideBackgroundUI(false);
+        hideBackgroundUI(true);
+      }
+    }
+  });
 
   toggle.addEventListener('click', open);
   $('cart-close').addEventListener('click', close);

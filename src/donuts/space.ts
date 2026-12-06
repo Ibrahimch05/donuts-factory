@@ -4,340 +4,470 @@ const R = 1.0;
 const TUBE = 0.52;
 const DOUGH_FLAT = 0.88;
 
-const NOISE_GLSL = /* glsl */ `
-  float hash(vec3 p) {
-    p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-  }
-  float noise(vec3 x) {
-    vec3 i = floor(x);
-    vec3 f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
-          mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
-      mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
-          mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
-      f.z
-    );
-  }
-  float fbm2(vec3 p) {
-    return 0.6 * noise(p) + 0.4 * noise(p * 2.1);
-  }
-`;
+// ============================================================================
+// PRNG DÉTERMINISTE & BRUIT PROCÉDURAL 3D
+// ============================================================================
 
-// --- CPU-side noise (same math) for fracture-edge detection ---
+class SeededRandom {
+  private seed: number;
+  constructor(seed: number) {
+    this.seed = seed % 2147483647;
+    if (this.seed <= 0) this.seed += 2147483646;
+  }
+  next(): number {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return (this.seed - 1) / 2147483646;
+  }
+  range(min: number, max: number): number {
+    return min + this.next() * (max - min);
+  }
+}
+
 function hash3(x: number, y: number, z: number): number {
-  let px = (x * 0.3183099 + 0.1) % 1;
-  let py = (y * 0.3183099 + 0.2) % 1;
-  let pz = (z * 0.3183099 + 0.3) % 1;
-  if (px < 0) px += 1;
-  if (py < 0) py += 1;
-  if (pz < 0) pz += 1;
-  px *= 17; py *= 17; pz *= 17;
-  const v = (px * py * pz) % 1;
-  const v2 = (v * (px + py + pz)) % 1;
-  return v2 < 0 ? v2 + 1 : v2;
+  const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+  return h - Math.floor(h);
 }
 
-function noise3(x: number, y: number, z: number): number {
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-  const xf = x - xi, yf = y - yi, zf = z - zi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const w = zf * zf * (3 - 2 * zf);
-  const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-  const c000 = hash3(xi, yi, zi);
-  const c100 = hash3(xi + 1, yi, zi);
-  const c010 = hash3(xi, yi + 1, zi);
-  const c110 = hash3(xi + 1, yi + 1, zi);
-  const c001 = hash3(xi, yi, zi + 1);
-  const c101 = hash3(xi + 1, yi, zi + 1);
-  const c011 = hash3(xi, yi + 1, zi + 1);
-  const c111 = hash3(xi + 1, yi + 1, zi + 1);
-  return mix(
-    mix(mix(c000, c100, u), mix(c010, c110, u), v),
-    mix(mix(c001, c101, u), mix(c011, c111, u), v),
-    w,
-  );
+function noise3D(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+
+  const ux = fx * fx * (3.0 - 2.0 * fx);
+  const uy = fy * fy * (3.0 - 2.0 * fy);
+  const uz = fz * fz * (3.0 - 2.0 * fz);
+
+  const n000 = hash3(ix, iy, iz);
+  const n100 = hash3(ix + 1, iy, iz);
+  const n010 = hash3(ix, iy + 1, iz);
+  const n110 = hash3(ix + 1, iy + 1, iz);
+  const n001 = hash3(ix, iy, iz + 1);
+  const n101 = hash3(ix + 1, iy, iz + 1);
+  const n011 = hash3(ix, iy + 1, iz + 1);
+  const n111 = hash3(ix + 1, iy + 1, iz + 1);
+
+  const nx00 = n000 + (n100 - n000) * ux;
+  const nx10 = n010 + (n110 - n010) * ux;
+  const nx01 = n001 + (n101 - n001) * ux;
+  const nx11 = n011 + (n111 - n011) * ux;
+
+  const nxy0 = nx00 + (nx10 - nx00) * uy;
+  const nxy1 = nx01 + (nx11 - nx01) * uy;
+
+  return nxy0 + (nxy1 - nxy0) * uz;
 }
 
-function fbm2Cpu(x: number, y: number, z: number): number {
-  return 0.6 * noise3(x, y, z) + 0.4 * noise3(x * 2.1, y * 2.1, z * 2.1);
+function fbm3D(x: number, y: number, z: number, octaves = 3): number {
+  let value = 0.0;
+  let amplitude = 0.5;
+  let frequency = 1.0;
+  for (let i = 0; i < octaves; i++) {
+    value += amplitude * (noise3D(x * frequency, y * frequency, z * frequency) * 2.0 - 1.0);
+    frequency *= 2.05;
+    amplitude *= 0.5;
+  }
+  return value;
 }
 
-function erodeMaskAt(cx: number, cy: number, cz: number): number {
-  const scale = 2.0;
-  const n1 = fbm2Cpu(cx * scale, cy * scale, cz * scale);
-  const n2 = fbm2Cpu(cx * scale * 2.3 + 5.0, cy * scale * 2.3 + 5.0, cz * scale * 2.3 + 5.0);
-  const combined = n1 * 0.7 + n2 * 0.3;
-  const t = Math.max(0, Math.min(1, (combined - 0.52) / 0.10));
-  return t * t * (3 - 2 * t);
+// ============================================================================
+// TEXTURES PROCÉDURALES (PÂTE UBE KINAMPAY, GLAÇAGE UBE)
+// ============================================================================
+
+function createUbeDoughTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const rng = new SeededRandom(901);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+
+  // Violet ube Kinampay cuit au four avec beurre & œuf
+  ctx.fillStyle = "#7c4d9e";
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 380; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const r = rng.range(14, 50);
+    ctx.fillStyle =
+      rng.next() > 0.5
+        ? `rgba(176, 128, 214, ${rng.range(0.08, 0.18)})`
+        : `rgba(88, 46, 122, ${rng.range(0.08, 0.18)})`;
+
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        if (x + ox + r < 0 || x + ox - r > size || y + oy + r < 0 || y + oy - r > size) continue;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Fines alvéoles de levure chimique
+  for (let i = 0; i < 4800; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const r = rng.range(0.5, 2.1);
+    const isPore = rng.next() > 0.42;
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = x + ox;
+        const py = y + oy;
+        if (px + r < 0 || px - r > size || py + r < 0 || py - r > size) continue;
+        ctx.fillStyle = isPore
+          ? `rgba(58, 26, 84, ${rng.range(0.22, 0.45)})`
+          : `rgba(206, 166, 236, ${rng.range(0.16, 0.34)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-// ---- Chrome material (shared by debris) ----
-function makeChromeMat(): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    metalness: 1.0,
-    roughness: 0.08,
-    envMapIntensity: 2.2,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-  });
+function createUbeGlazeTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const rng = new SeededRandom(902);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+
+  // Glaçage sucre glace + poudre d'ube + lait
+  ctx.fillStyle = "#b87ee0";
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 260; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const r = rng.range(16, 56);
+    ctx.fillStyle =
+      rng.next() > 0.5
+        ? `rgba(222, 186, 248, ${rng.range(0.1, 0.22)})`
+        : `rgba(142, 86, 186, ${rng.range(0.08, 0.16)})`;
+
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-// ---- Eroded shell material ----
-function makeShellMat(): THREE.MeshPhysicalMaterial {
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: 0xf0e8dc,
-    roughness: 0.72,
-    metalness: 0.0,
-    clearcoat: 0.15,
-    clearcoatRoughness: 0.5,
-    envMapIntensity: 0.9,
-    side: THREE.DoubleSide,
-  });
+// ============================================================================
+// GÉOMÉTRIE ORGANIQUE DU DONUT & DU GLAÇAGE UBE
+// ============================================================================
 
-  mat.transparent = true;
-  mat.depthWrite = true;
+function sampleDonutSurface(u: number, v: number, target = new THREE.Vector3()): THREE.Vector3 {
+  const cosU = Math.cos(u);
+  const sinU = Math.sin(u);
+  const cosV = Math.cos(v);
+  const sinV = Math.sin(v);
 
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uErodeScale = { value: 2.0 };
-    shader.uniforms.uShellColor = { value: new THREE.Color(0xf0e8dc) };
-    shader.uniforms.uVoidColor = { value: new THREE.Color(0x0a0e1a) };
+  const majorVar =
+    0.024 * Math.sin(u * 2.0 + 0.3) +
+    0.016 * Math.cos(u * 3.0 - 0.8) +
+    0.01 * Math.sin(u * 5.0 + 1.4);
 
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-         ${NOISE_GLSL}
-         uniform float uErodeScale;
-         varying float vErodeMask;`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-         float nVal = fbm2(position * uErodeScale);
-         float nVal2 = fbm2(position * uErodeScale * 2.3 + vec3(5.0));
-         float combined = nVal * 0.7 + nVal2 * 0.3;
-         float mask = smoothstep(0.52, 0.62, combined);
-         vErodeMask = mask;`,
-      );
+  const puffNoise = fbm3D(cosU * 1.9 + 1.4, sinU * 1.9 - 1.9, sinV * 1.6, 3);
+  const rMajor = R + majorVar;
+  const rMinor = TUBE + puffNoise * 0.024;
 
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-         varying float vErodeMask;
-         uniform vec3 uShellColor;
-         uniform vec3 uVoidColor;`,
-      )
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-         diffuseColor.rgb = mix(uShellColor, uVoidColor, vErodeMask);
-         diffuseColor.a = 1.0 - vErodeMask;`,
-      );
-  };
+  let yScale = DOUGH_FLAT;
+  if (sinV < -0.35) {
+    const bottomFlatten = (-sinV - 0.35) / 0.65;
+    yScale -= bottomFlatten * bottomFlatten * 0.06;
+  }
 
-  return mat;
+  const radial = rMajor + rMinor * cosV;
+  target.set(radial * cosU, rMinor * sinV * yScale, radial * sinU);
+  return target;
+}
+
+function buildDonutGeometry(uSegs = 128, vSegs = 64): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const vertCount = (uSegs + 1) * (vSegs + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  const p = new THREE.Vector3();
+  let ptr = 0;
+  let uvPtr = 0;
+
+  for (let iu = 0; iu <= uSegs; iu++) {
+    const u = (iu / uSegs) * Math.PI * 2;
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = (iv / vSegs) * Math.PI * 2;
+      sampleDonutSurface(u, v, p);
+      positions[ptr++] = p.x;
+      positions[ptr++] = p.y;
+      positions[ptr++] = p.z;
+
+      uvs[uvPtr++] = iu / uSegs;
+      uvs[uvPtr++] = iv / vSegs;
+    }
+  }
+
+  const stride = vSegs + 1;
+  for (let iu = 0; iu < uSegs; iu++) {
+    for (let iv = 0; iv < vSegs; iv++) {
+      const a = iu * stride + iv;
+      const b = (iu + 1) * stride + iv;
+      const c = (iu + 1) * stride + (iv + 1);
+      const d = iu * stride + (iv + 1);
+      indices.push(a, d, b);
+      indices.push(b, d, c);
+    }
+  }
+
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function getUbeGlazeBounds(u: number): { vInner: number; vOuter: number } {
+  const outerDrips =
+    0.16 * Math.sin(u * 5.0 + 0.25) +
+    0.12 * Math.sin(u * 9.0 - 1.1) +
+    0.08 * Math.cos(u * 14.0 + 1.8) +
+    0.04 * Math.sin(u * 21.0 - 0.5);
+  const vOuter = -0.14 + outerDrips - 0.04 * Math.pow(Math.max(0, Math.sin(u * 7.0 + 1.0)), 2.0);
+
+  const innerDrips =
+    0.12 * Math.cos(u * 6.0 - 0.4) +
+    0.09 * Math.sin(u * 11.0 + 1.5) +
+    0.05 * Math.cos(u * 17.0 - 1.9);
+  const vInner = Math.PI + 0.08 + innerDrips;
+
+  return { vInner, vOuter };
+}
+
+function sampleGlazeAnchor(
+  u: number,
+  s: number,
+  outPos: THREE.Vector3,
+  outNormal: THREE.Vector3
+): void {
+  const { vInner, vOuter } = getUbeGlazeBounds(u);
+  const v = vInner + (vOuter - vInner) * s;
+  const eps = 0.005;
+
+  const pU = new THREE.Vector3();
+  const pV = new THREE.Vector3();
+  sampleDonutSurface(u, v, outPos);
+  sampleDonutSurface(u + eps, v, pU);
+  sampleDonutSurface(u, v + eps, pV);
+
+  pU.sub(outPos);
+  pV.sub(outPos);
+  outNormal.crossVectors(pV, pU).normalize();
+
+  const edgeDist = Math.min(s, 1.0 - s) * 2.0;
+  const rimRoll = Math.pow(Math.sin(Math.min(1.0, edgeDist * 1.15) * (Math.PI * 0.5)), 0.48);
+  const dripBead = Math.exp(-Math.pow((edgeDist - 0.14) / 0.14, 2.0)) * 0.014;
+  const wave =
+    fbm3D(Math.cos(u) * 2.5 + 1.1, Math.sin(u) * 2.5 - 0.7, s * 3.0, 3) * 0.01 * edgeDist;
+  const thickness = 0.04 * rimRoll + dripBead + wave;
+  const rimTuck = edgeDist < 0.06 ? -0.003 * (1.0 - edgeDist / 0.06) : 0.0;
+
+  outPos.addScaledVector(outNormal, thickness + rimTuck);
+}
+
+function buildUbeGlazeGeometry(uSegs = 160, sSegs = 44): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const vertCount = (uSegs + 1) * (sSegs + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  const pBase = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  let ptr = 0;
+  let uvPtr = 0;
+
+  for (let iu = 0; iu <= uSegs; iu++) {
+    const u = (iu / uSegs) * Math.PI * 2;
+    for (let is = 0; is <= sSegs; is++) {
+      const s = is / sSegs;
+      sampleGlazeAnchor(u, s, pBase, normal);
+      positions[ptr++] = pBase.x;
+      positions[ptr++] = pBase.y;
+      positions[ptr++] = pBase.z;
+
+      uvs[uvPtr++] = iu / uSegs;
+      uvs[uvPtr++] = s;
+    }
+  }
+
+  const stride = sSegs + 1;
+  for (let iu = 0; iu < uSegs; iu++) {
+    for (let is = 0; is < sSegs; is++) {
+      const a = iu * stride + is;
+      const b = (iu + 1) * stride + is;
+      const c = (iu + 1) * stride + (is + 1);
+      const d = iu * stride + (is + 1);
+      indices.push(a, b, d);
+      indices.push(b, c, d);
+    }
+  }
+
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ============================================================================
+// CONSTRUCTION & ANIMATION
+// ============================================================================
+
+const activeDisposables: Array<{ dispose: () => void }> = [];
+
+function track<T extends { dispose: () => void }>(item: T): T {
+  activeDisposables.push(item);
+  return item;
 }
 
 export function buildSpace(): THREE.Group {
   const root = new THREE.Group();
+  root.name = "ube-donut-scene";
 
-  // ---- Inner wireframe lattice (visible through gaps) ----
-  const latticeGeo = new THREE.TorusGeometry(R * 0.97, TUBE * 0.94, 24, 32);
-  latticeGeo.rotateX(Math.PI / 2);
-  latticeGeo.scale(1, DOUGH_FLAT, 1);
-  root.add(new THREE.Mesh(
-    latticeGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0x2a3a5a,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.85,
-    }),
-  ));
+  const rng = new SeededRandom(909);
+  const hero = new THREE.Group();
+  hero.name = "ube-donut-hero";
+  hero.rotation.x = 0.24;
+  root.add(hero);
 
-  // ---- Dark solid inner torus behind the lattice ----
-  const innerGeo = new THREE.TorusGeometry(R * 0.96, TUBE * 0.90, 64, 128);
-  innerGeo.rotateX(Math.PI / 2);
-  innerGeo.scale(1, DOUGH_FLAT, 1);
-  root.add(new THREE.Mesh(
-    innerGeo,
+  // ---- Pâte à l'ube cuite au four ----
+  const doughGeo = track(buildDonutGeometry(128, 64));
+  const doughTex = track(createUbeDoughTexture());
+  const doughMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: doughTex,
+      roughness: 0.85,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
+      sheen: 0.4,
+      sheenColor: new THREE.Color(0xcfa3eb),
+      sheenRoughness: 0.65,
+    })
+  );
+  hero.add(new THREE.Mesh(doughGeo, doughMat));
+
+  // ---- Glaçage à l'ube (sucre glace, poudre d'ube, lait) ----
+  const glazeGeo = track(buildUbeGlazeGeometry(160, 44));
+  const glazeTex = track(createUbeGlazeTexture());
+  const glazeMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: glazeTex,
+      roughness: 0.35,
+      metalness: 0.0,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.6,
+    })
+  );
+  hero.add(new THREE.Mesh(glazeGeo, glazeMat));
+
+  // ---- Éclats de noix de coco & miettes d'ube sur le glaçage ----
+  const flakeCount = 420;
+  const flakeGeo = track(new THREE.ConeGeometry(0.014, 0.048, 6));
+  flakeGeo.rotateX(Math.PI * 0.5);
+  const flakeMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x0a0e1a,
-      roughness: 0.9,
-      metalness: 0.2,
-    }),
-  ));
+      color: 0xffffff,
+      roughness: 0.72,
+      metalness: 0.0,
+    })
+  );
+  const flakes = track(new THREE.InstancedMesh(flakeGeo, flakeMat, flakeCount));
+  flakes.name = "ube-coconut-flakes";
 
-  // ---- Eroded ceramic shell ----
-  const shellGeo = new THREE.TorusGeometry(R, TUBE, 200, 400);
-  shellGeo.rotateX(Math.PI / 2);
-  shellGeo.scale(1, DOUGH_FLAT, 1);
-  root.add(new THREE.Mesh(shellGeo, makeShellMat()));
+  const dummy = new THREE.Object3D();
+  const pos = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  const quat = new THREE.Quaternion();
 
-  // ---- Chrome debris clustered at fracture edges ----
-  const chromeMat = makeChromeMat();
-  const debrisGroup = new THREE.Group();
+  const cCoconut = new THREE.Color(0xfaf5ff);
+  const cToasted = new THREE.Color(0xd9b882);
+  const cUbeCrumb = new THREE.Color(0x69388c);
+  const tmpColor = new THREE.Color();
 
-  // Sample 40,000 points, keep the ones in the fracture-transition zone
-  const edgePoints: Array<{ pos: THREE.Vector3; normal: THREE.Vector3 }> = [];
-  const SAMPLE_COUNT = 40000;
+  for (let i = 0; i < flakeCount; i++) {
+    const u = rng.next() * Math.PI * 2;
+    const s = rng.range(0.08, 0.92);
+    sampleGlazeAnchor(u, s, pos, normal);
 
-  for (let i = 0; i < SAMPLE_COUNT; i++) {
-    const u = Math.random() * Math.PI * 2;
-    const v = Math.random() * Math.PI * 2;
-    const cx = Math.cos(u) * (R + TUBE * Math.cos(v));
-    const cy = Math.sin(v) * TUBE * DOUGH_FLAT;
-    const cz = Math.sin(u) * (R + TUBE * Math.cos(v));
-
-    const mask = erodeMaskAt(cx, cy, cz);
-    if (mask > 0.10 && mask < 0.70) {
-      const nx = Math.cos(u) * Math.cos(v);
-      const ny = Math.sin(v);
-      const nz = Math.sin(u) * Math.cos(v);
-      edgePoints.push({
-        pos: new THREE.Vector3(cx, cy, cz),
-        normal: new THREE.Vector3(nx, ny, nz).normalize(),
-      });
-    }
-  }
-
-  // Build 30 clusters of chrome balls
-  const usedSeeds = new Set<number>();
-  let clusterCount = 0;
-
-  while (usedSeeds.size < edgePoints.length && clusterCount < 30) {
-    const seedIdx = Math.floor(Math.random() * edgePoints.length);
-    if (usedSeeds.has(seedIdx)) { clusterCount++; continue; }
-
-    const seed = edgePoints[seedIdx];
-    usedSeeds.add(seedIdx);
-
-    const baseSize = 0.02 + Math.random() * 0.03;
-
-    const mainBall = new THREE.Mesh(
-      new THREE.SphereGeometry(baseSize, 16, 12),
-      chromeMat,
+    dummy.position.copy(pos).addScaledVector(normal, 0.004);
+    quat.setFromUnitVectors(up, normal);
+    dummy.quaternion.copy(quat);
+    dummy.rotateY(rng.range(0, Math.PI * 2));
+    dummy.rotateX(rng.range(-1.35, 1.35));
+    dummy.scale.set(
+      rng.range(0.75, 1.35),
+      rng.range(0.75, 1.35),
+      rng.range(0.7, 1.45)
     );
-    mainBall.position.copy(seed.pos).addScaledVector(seed.normal, 0.015);
-    debrisGroup.add(mainBall);
+    dummy.updateMatrix();
+    flakes.setMatrixAt(i, dummy.matrix);
 
-    const satellites = 2 + Math.floor(Math.random() * 6);
-    for (let s = 0; s < satellites; s++) {
-      let nearest = seed;
-      for (let k = 0; k < 5; k++) {
-        const c = edgePoints[Math.floor(Math.random() * edgePoints.length)];
-        if (c.pos.distanceTo(seed.pos) < 0.15) { nearest = c; break; }
-      }
-      const satSize = baseSize * (0.5 + Math.random() * 0.7);
-      const sat = new THREE.Mesh(
-        new THREE.SphereGeometry(satSize, 12, 10),
-        chromeMat,
-      );
-      sat.position.copy(nearest.pos)
-        .addScaledVector(nearest.normal, 0.015 + Math.random() * 0.02);
-      sat.position.x += (Math.random() - 0.5) * 0.03;
-      sat.position.y += (Math.random() - 0.5) * 0.03;
-      sat.position.z += (Math.random() - 0.5) * 0.03;
-      debrisGroup.add(sat);
-    }
+    const pick = rng.next();
+    if (pick < 0.55) tmpColor.copy(cCoconut);
+    else if (pick < 0.8) tmpColor.copy(cToasted);
+    else tmpColor.copy(cUbeCrumb);
 
-    clusterCount++;
+    flakes.setColorAt(i, tmpColor);
   }
-  root.add(debrisGroup);
-
-  // ---- Orbiting debris (chrome balls + ceramic shards + wireframe bits) ----
-  const orbitGroup = new THREE.Group();
-
-  const shardMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf0e8dc,
-    roughness: 0.75,
-    metalness: 0.0,
-    clearcoat: 0.2,
-    clearcoatRoughness: 0.5,
-  });
-  const wireMat = new THREE.MeshBasicMaterial({
-    color: 0x4a5a7a,
-    wireframe: true,
-  });
-
-  // Chrome balls
-  for (let i = 0; i < 40; i++) {
-    const size = 0.015 + Math.random() * 0.045;
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(size, 14, 10), chromeMat);
-    addOrbitData(ball);
-    orbitGroup.add(ball);
-  }
-
-  // Ceramic shards
-  for (let i = 0; i < 25; i++) {
-    const w = 0.04 + Math.random() * 0.06;
-    const h = 0.02 + Math.random() * 0.03;
-    const d = 0.04 + Math.random() * 0.06;
-    const shard = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), shardMat);
-    addOrbitData(shard);
-    orbitGroup.add(shard);
-  }
-
-  // Wireframe icosahedron fragments
-  for (let i = 0; i < 15; i++) {
-    const size = 0.05 + Math.random() * 0.05;
-    const frag = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 0), wireMat);
-    addOrbitData(frag);
-    orbitGroup.add(frag);
-  }
-
-  orbitGroup.name = "space-debris";
-  root.add(orbitGroup);
+  flakes.instanceMatrix.needsUpdate = true;
+  if (flakes.instanceColor) flakes.instanceColor.needsUpdate = true;
+  hero.add(flakes);
 
   return root;
 }
 
-function addOrbitData(mesh: THREE.Mesh): void {
-  const theta = Math.random() * Math.PI * 2;
-  const phi = (Math.random() - 0.5) * Math.PI;
-  const r = 1.6 + Math.random() * 1.8;
+export function animateSpace(root: THREE.Group, elapsed: number, _dt: number): void {
+  const hero = root.getObjectByName("ube-donut-hero");
+  if (!hero) return;
 
-  mesh.position.set(
-    Math.cos(theta) * Math.cos(phi) * r,
-    Math.sin(phi) * r * 0.85,
-    Math.sin(theta) * Math.cos(phi) * r,
-  );
-
-  mesh.userData = {
-    orbitSpeed: 0.05 + Math.random() * 0.15,
-    orbitPhase: theta,
-    orbitPhi: phi,
-    orbitRadius: r,
-    spinX: (Math.random() - 0.5) * 0.8,
-    spinY: (Math.random() - 0.5) * 0.8,
-    spinZ: (Math.random() - 0.5) * 0.8,
-    bobAmp: 0.04 + Math.random() * 0.08,
-    bobSpeed: 0.3 + Math.random() * 0.5,
-    bobPhase: Math.random() * Math.PI * 2,
-  };
+  const breathe = 1 + Math.sin(elapsed * 0.6) * 0.012;
+  hero.scale.set(breathe, breathe, breathe);
+  hero.rotation.y = elapsed * 0.22;
+  hero.position.y = Math.sin(elapsed * 1.05) * 0.035;
 }
 
-export function animateSpace(root: THREE.Group, elapsed: number, dt: number): void {
-  const orbitGroup = root.getObjectByName("space-debris");
-  if (!orbitGroup) return;
-
-  for (const d of orbitGroup.children) {
-    const u = d.userData;
-    const a = u.orbitPhase + elapsed * u.orbitSpeed;
-    d.position.x = Math.cos(a) * Math.cos(u.orbitPhi) * u.orbitRadius;
-    d.position.y =
-      Math.sin(u.orbitPhi) * u.orbitRadius * 0.85 +
-      Math.sin(elapsed * u.bobSpeed + u.bobPhase) * u.bobAmp;
-    d.position.z = Math.sin(a) * Math.cos(u.orbitPhi) * u.orbitRadius;
-    d.rotation.x += u.spinX * dt;
-    d.rotation.y += u.spinY * dt;
-    d.rotation.z += u.spinZ * dt;
+export function disposeSpace(): void {
+  while (activeDisposables.length > 0) {
+    const item = activeDisposables.pop();
+    item?.dispose();
   }
 }

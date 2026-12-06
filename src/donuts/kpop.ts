@@ -1,437 +1,729 @@
 import * as THREE from "three";
 
-const R = 1.0;
-const TUBE = 0.46;
-const DOUGH_FLAT = 0.85;
+// ============================================================================
+// DETERMINISTIC PRNG & PROCEDURAL NOISE UTILITIES
+// ============================================================================
 
-// ---- Neon grid floor ----
-function makeNeonGrid(opts: {
-  size: number;
-  divisions: number;
-  color: number;
-  opacity: number;
-  y: number;
-}): THREE.LineSegments {
-  const { size, divisions, color, opacity, y } = opts;
-  const half = size / 2;
-  const step = size / divisions;
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const c = new THREE.Color(color);
-
-  const addLine = (x1: number, z1: number, x2: number, z2: number): void => {
-    const d1 = Math.sqrt(x1 * x1 + z1 * z1) / half;
-    const d2 = Math.sqrt(x2 * x2 + z2 * z2) / half;
-    const a1 = Math.max(0, 1 - d1);
-    const a2 = Math.max(0, 1 - d2);
-
-    positions.push(x1, y, z1, x2, y, z2);
-    colors.push(c.r * a1, c.g * a1, c.b * a1);
-    colors.push(c.r * a2, c.g * a2, c.b * a2);
-  };
-
-  for (let i = 0; i <= divisions; i++) {
-    const z = -half + i * step;
-    addLine(-half, z, half, z);
+class SeededRandom {
+  private seed: number;
+  constructor(seed: number) {
+    this.seed = seed % 2147483647;
+    if (this.seed <= 0) this.seed += 2147483646;
   }
-  for (let i = 0; i <= divisions; i++) {
-    const x = -half + i * step;
-    addLine(x, -half, x, half);
+  next(): number {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return (this.seed - 1) / 2147483646;
   }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-
-  const mat = new THREE.LineBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-
-  return new THREE.LineSegments(geo, mat);
+  range(min: number, max: number): number {
+    return min + this.next() * (max - min);
+  }
+  gaussian(): number {
+    const u = Math.max(1e-6, this.next());
+    const v = this.next();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
 }
 
-// ---- Wireframe torus with vertex color gradient ----
-function makeWireframeTorus(
-  radius: number,
-  tube: number,
-  radialSegs: number,
-  tubularSegs: number,
-  colorA: number,
-  colorB: number,
-): THREE.BufferGeometry {
-  const geo = new THREE.TorusGeometry(radius, tube, radialSegs, tubularSegs);
-  geo.rotateX(Math.PI / 2);
-  geo.scale(1, DOUGH_FLAT, 1);
+function hash3(x: number, y: number, z: number): number {
+  const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+  return h - Math.floor(h);
+}
 
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const cA = new THREE.Color(colorA);
-  const cB = new THREE.Color(colorB);
-  const tmp = new THREE.Color();
-  const v = new THREE.Vector3();
+function noise3D(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
 
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const ringAngle = Math.atan2(v.z, v.x);
-    const t = (ringAngle + Math.PI) / (Math.PI * 2);
-    tmp.copy(cA).lerp(cB, t);
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+
+  const ux = fx * fx * (3.0 - 2.0 * fx);
+  const uy = fy * fy * (3.0 - 2.0 * fy);
+  const uz = fz * fz * (3.0 - 2.0 * fz);
+
+  const n000 = hash3(ix, iy, iz);
+  const n100 = hash3(ix + 1, iy, iz);
+  const n010 = hash3(ix, iy + 1, iz);
+  const n110 = hash3(ix + 1, iy + 1, iz);
+  const n001 = hash3(ix, iy, iz + 1);
+  const n101 = hash3(ix + 1, iy, iz + 1);
+  const n011 = hash3(ix, iy + 1, iz + 1);
+  const n111 = hash3(ix + 1, iy + 1, iz + 1);
+
+  const nx00 = n000 + (n100 - n000) * ux;
+  const nx10 = n010 + (n110 - n010) * ux;
+  const nx01 = n001 + (n101 - n001) * ux;
+  const nx11 = n011 + (n111 - n011) * ux;
+
+  const nxy0 = nx00 + (nx10 - nx00) * uy;
+  const nxy1 = nx01 + (nx11 - nx01) * uy;
+
+  return nxy0 + (nxy1 - nxy0) * uz;
+}
+
+function fbm3D(x: number, y: number, z: number, octaves = 4): number {
+  let value = 0.0;
+  let amplitude = 0.5;
+  let frequency = 1.0;
+  for (let i = 0; i < octaves; i++) {
+    value += amplitude * (noise3D(x * frequency, y * frequency, z * frequency) * 2.0 - 1.0);
+    frequency *= 2.05;
+    amplitude *= 0.5;
   }
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return value;
+}
+
+// ============================================================================
+// PROCEDURAL CANVAS TEXTURES — SANS AUCUNE ZONE LUMINEUSE
+// ============================================================================
+
+function createBakedChocolateTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const rng = new SeededRandom(101);
+
+  const mapCanvas = document.createElement("canvas");
+  mapCanvas.width = size;
+  mapCanvas.height = size;
+  const mapCtx = mapCanvas.getContext("2d")!;
+
+  // Base chocolat brun sombre et uniforme — AUCUN highlight
+  mapCtx.fillStyle = "#2a130a";
+  mapCtx.fillRect(0, 0, size, size);
+
+  // Nuances SOMBRES uniquement (pas de taches claires)
+  for (let i = 0; i < 450; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const r = rng.range(12, 48);
+    // Uniquement des tons plus sombres que la base
+    mapCtx.fillStyle = `rgba(16, 7, 3, ${rng.range(0.10, 0.22)})`;
+
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        if (x + ox + r < 0 || x + ox - r > size || y + oy + r < 0 || y + oy - r > size) continue;
+        mapCtx.beginPath();
+        mapCtx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        mapCtx.fill();
+      }
+    }
+  }
+
+  // Pores sombres uniquement — pas de grain clair
+  for (let i = 0; i < 6500; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const radius = rng.range(0.6, 2.6);
+
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = x + ox;
+        const py = y + oy;
+        if (px + radius < 0 || px - radius > size || py + radius < 0 || py - radius > size) continue;
+
+        mapCtx.fillStyle = `rgba(8, 3, 1, ${rng.range(0.35, 0.75)})`;
+
+        mapCtx.beginPath();
+        mapCtx.arc(px, py, radius, 0, Math.PI * 2);
+        mapCtx.fill();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(mapCanvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 2);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createCreamCheeseTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const rng = new SeededRandom(202);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+
+  // Base ivoire légèrement plus terne — PAS de blanc lumineux
+  ctx.fillStyle = "#e8e0d2";
+  ctx.fillRect(0, 0, size, size);
+
+  // Traits de spatule SOMBRES uniquement (pas de reflets blancs)
+  for (let i = 0; i < 240; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const len = rng.range(20, 70);
+    const angle = rng.range(-0.35, 0.35);
+
+    // Uniquement des tons plus sombres/ternes
+    ctx.strokeStyle = `rgba(198, 186, 168, ${rng.range(0.18, 0.30)})`;
+    ctx.lineWidth = rng.range(3, 10);
+    ctx.lineCap = "round";
+
+    for (const ox of [-size, 0, size]) {
+      ctx.beginPath();
+      ctx.moveTo(x + ox, y);
+      ctx.quadraticCurveTo(
+        x + ox + len * 0.5,
+        y + Math.sin(angle) * 14,
+        x + ox + len,
+        y + Math.sin(angle) * 6
+      );
+      ctx.stroke();
+    }
+  }
+
+  // Petits points sombres (pas de reflets)
+  for (let i = 0; i < 1800; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const r = rng.range(0.5, 1.8);
+    ctx.fillStyle = `rgba(185, 172, 155, ${rng.range(0.15, 0.30)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createOreoBiscuitTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const rng = new SeededRandom(303);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#1a100c";
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 3200; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const r = rng.range(0.5, 2.0);
+    // Uniquement des tons sombres — pas de grain clair
+    ctx.fillStyle = `rgba(8, 5, 3, ${rng.range(0.35, 0.75)})`;
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = "rgba(35, 22, 16, 0.35)";
+  ctx.lineWidth = 2;
+  for (let y = 16; y < size; y += 24) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// ============================================================================
+// DONUT & FROSTING ORGANIC PARAMETRIC SURFACE
+// ============================================================================
+
+const DONUT_MAJOR_R = 1.04;
+const DONUT_MINOR_R = 0.51;
+const DONUT_SQUASH_Y = 0.86;
+
+function sampleDonutSurface(u: number, v: number, target = new THREE.Vector3()): THREE.Vector3 {
+  const cosU = Math.cos(u);
+  const sinU = Math.sin(u);
+  const cosV = Math.cos(v);
+  const sinV = Math.sin(v);
+
+  const majorVar =
+    0.032 * Math.sin(u * 2.0 + 0.4) +
+    0.022 * Math.cos(u * 3.0 - 1.1) +
+    0.015 * Math.sin(u * 5.0 + 2.3);
+
+  const equatorSwell = 0.018 * Math.exp(-Math.pow(sinV * 2.4, 2.0));
+  const macroNoise = fbm3D(cosU * 1.8 + 3.1, sinU * 1.8 - 1.7, sinV * 1.6, 3);
+  const microCrumb = fbm3D(cosU * 9.5 + cosV * 3.2, sinU * 9.5 + sinV * 3.2, sinV * 9.5, 2);
+
+  const rMajor = DONUT_MAJOR_R + majorVar;
+  const rMinor = DONUT_MINOR_R + equatorSwell + macroNoise * 0.034 + microCrumb * 0.009;
+
+  let yScale = DONUT_SQUASH_Y;
+  if (sinV < -0.35) {
+    const bottomFlatten = (-sinV - 0.35) / 0.65;
+    yScale -= bottomFlatten * bottomFlatten * 0.075;
+  }
+
+  const radial = rMajor + rMinor * cosV;
+  target.set(radial * cosU, rMinor * sinV * yScale, radial * sinU);
+  return target;
+}
+
+function buildOrganicDonutGeometry(uSegs = 128, vSegs = 64): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const vertCount = (uSegs + 1) * (vSegs + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  const p = new THREE.Vector3();
+  let ptr = 0;
+  let uvPtr = 0;
+
+  for (let iu = 0; iu <= uSegs; iu++) {
+    const u = (iu / uSegs) * Math.PI * 2;
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = (iv / vSegs) * Math.PI * 2;
+      sampleDonutSurface(u, v, p);
+      positions[ptr++] = p.x;
+      positions[ptr++] = p.y;
+      positions[ptr++] = p.z;
+
+      uvs[uvPtr++] = iu / uSegs;
+      uvs[uvPtr++] = iv / vSegs;
+    }
+  }
+
+  const stride = vSegs + 1;
+  for (let iu = 0; iu < uSegs; iu++) {
+    for (let iv = 0; iv < vSegs; iv++) {
+      const a = iu * stride + iv;
+      const b = (iu + 1) * stride + iv;
+      const c = (iu + 1) * stride + (iv + 1);
+      const d = iu * stride + (iv + 1);
+
+      indices.push(a, d, b);
+      indices.push(b, d, c);
+    }
+  }
+
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
   return geo;
 }
 
-// ---- Trinket material (chrome + iridescence) ----
-function makeTrinketMat(): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    metalness: 1.0,
-    roughness: 0.04,
-    iridescence: 1.0,
-    iridescenceIOR: 2.6,
-    iridescenceThicknessRange: [200, 1600],
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.0,
-    envMapIntensity: 3.0,
-  });
+function getFrostingBounds(u: number): { vInner: number; vOuter: number } {
+  const outerDrips =
+    0.16 * Math.sin(u * 5.0 + 0.3) +
+    0.13 * Math.sin(u * 9.0 - 1.4) +
+    0.09 * Math.cos(u * 14.0 + 2.1) +
+    0.05 * Math.sin(u * 21.0 - 0.7);
+  const shapedOuter = outerDrips - 0.05 * Math.pow(Math.max(0, Math.sin(u * 7.0 + 1.2)), 2.0);
+  const vOuter = -0.14 + shapedOuter;
+
+  const innerDrips =
+    0.13 * Math.cos(u * 6.0 - 0.5) +
+    0.10 * Math.sin(u * 11.0 + 1.8) +
+    0.06 * Math.cos(u * 17.0 - 2.2);
+  const vInner = Math.PI + 0.08 + innerDrips;
+
+  return { vInner, vOuter };
 }
 
-// ---- Trinket builders ----
-function buildHeart(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  const mat = makeTrinketMat();
-  const s = scale;
+function buildCreamCheeseFrostingGeometry(uSegs = 160, sSegs = 44): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const vertCount = (uSegs + 1) * (sSegs + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
 
-  const left = new THREE.Mesh(new THREE.SphereGeometry(s * 0.5, 24, 24), mat);
-  left.position.set(-s * 0.3, s * 0.15, 0);
-  g.add(left);
+  const pBase = new THREE.Vector3();
+  const pU = new THREE.Vector3();
+  const pV = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const eps = 0.005;
 
-  const right = new THREE.Mesh(new THREE.SphereGeometry(s * 0.5, 24, 24), mat);
-  right.position.set(s * 0.3, s * 0.15, 0);
-  g.add(right);
+  let ptr = 0;
+  let uvPtr = 0;
 
-  const bottom = new THREE.Mesh(new THREE.ConeGeometry(s * 0.72, s * 1.55, 24), mat);
-  bottom.position.set(0, -s * 0.4, 0);
-  bottom.rotation.z = Math.PI;
-  g.add(bottom);
+  for (let iu = 0; iu <= uSegs; iu++) {
+    const u = (iu / uSegs) * Math.PI * 2;
+    const { vInner, vOuter } = getFrostingBounds(u);
 
-  return g;
+    for (let is = 0; is <= sSegs; is++) {
+      const s = is / sSegs;
+      const v = vInner + (vOuter - vInner) * s;
+
+      sampleDonutSurface(u, v, pBase);
+      sampleDonutSurface(u + eps, v, pU);
+      sampleDonutSurface(u, v + eps, pV);
+
+      pU.sub(pBase);
+      pV.sub(pBase);
+      normal.crossVectors(pV, pU).normalize();
+
+      const edgeDist = Math.min(s, 1.0 - s) * 2.0;
+      const rimRoll = Math.pow(Math.sin(Math.min(1.0, edgeDist * 1.15) * (Math.PI * 0.5)), 0.48);
+      const dripBead = Math.exp(-Math.pow((edgeDist - 0.14) / 0.14, 2.0)) * 0.015;
+      const spatulaWave =
+        fbm3D(Math.cos(u) * 2.6 + 1.4, Math.sin(u) * 2.6 - 0.8, s * 3.2, 3) * 0.013 * edgeDist;
+
+      const thickness = 0.044 * rimRoll + dripBead + spatulaWave;
+      const rimTuck = edgeDist < 0.06 ? -0.004 * (1.0 - edgeDist / 0.06) : 0.0;
+
+      pBase.addScaledVector(normal, thickness + rimTuck);
+
+      positions[ptr++] = pBase.x;
+      positions[ptr++] = pBase.y;
+      positions[ptr++] = pBase.z;
+
+      uvs[uvPtr++] = iu / uSegs;
+      uvs[uvPtr++] = s;
+    }
+  }
+
+  const stride = sSegs + 1;
+  for (let iu = 0; iu < uSegs; iu++) {
+    for (let is = 0; is < sSegs; is++) {
+      const a = iu * stride + is;
+      const b = (iu + 1) * stride + is;
+      const c = (iu + 1) * stride + (is + 1);
+      const d = iu * stride + (is + 1);
+
+      indices.push(a, b, d);
+      indices.push(b, c, d);
+    }
+  }
+
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
-function buildStar(scale: number, points = 5): THREE.Group {
+function sampleFrostingAnchor(
+  u: number,
+  s: number,
+  outPos: THREE.Vector3,
+  outNormal: THREE.Vector3
+): void {
+  const { vInner, vOuter } = getFrostingBounds(u);
+  const v = vInner + (vOuter - vInner) * s;
+  const eps = 0.005;
+
+  const pU = new THREE.Vector3();
+  const pV = new THREE.Vector3();
+  sampleDonutSurface(u, v, outPos);
+  sampleDonutSurface(u + eps, v, pU);
+  sampleDonutSurface(u, v + eps, pV);
+
+  pU.sub(outPos);
+  pV.sub(outPos);
+  outNormal.crossVectors(pV, pU).normalize();
+
+  const edgeDist = Math.min(s, 1.0 - s) * 2.0;
+  const rimRoll = Math.pow(Math.sin(Math.min(1.0, edgeDist * 1.15) * (Math.PI * 0.5)), 0.48);
+  const dripBead = Math.exp(-Math.pow((edgeDist - 0.14) / 0.14, 2.0)) * 0.015;
+  const spatulaWave =
+    fbm3D(Math.cos(u) * 2.6 + 1.4, Math.sin(u) * 2.6 - 0.8, s * 3.2, 3) * 0.013 * edgeDist;
+
+  const thickness = 0.044 * rimRoll + dripBead + spatulaWave;
+  outPos.addScaledVector(outNormal, thickness);
+}
+
+// ============================================================================
+// OREO COOKIE CRUMB & CHUNK GEOMETRY BUILDERS
+// ============================================================================
+
+function buildCrumbChunkGeometry(seed: number, flatness = 0.65): THREE.BufferGeometry {
+  const rng = new SeededRandom(seed);
+  const geo = new THREE.IcosahedronGeometry(1.0, 1);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+
+  const planes: Array<{ n: THREE.Vector3; d: number }> = [];
+  for (let i = 0; i < 4; i++) {
+    const n = new THREE.Vector3(rng.gaussian(), rng.gaussian(), rng.gaussian()).normalize();
+    planes.push({ n, d: rng.range(0.58, 0.85) });
+  }
+
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const nVal = fbm3D(v.x * 2.5 + seed, v.y * 2.5, v.z * 2.5, 2);
+    v.multiplyScalar(0.85 + nVal * 0.25);
+
+    for (const pl of planes) {
+      const proj = v.dot(pl.n);
+      if (proj > pl.d) {
+        v.addScaledVector(pl.n, -(proj - pl.d) * 0.85);
+      }
+    }
+    v.y *= flatness;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildOreoSandwichFragment(
+  seed: number,
+  scale: number,
+  biscuitMat: THREE.Material,
+  creamMat: THREE.Material
+): THREE.Group {
+  const rng = new SeededRandom(seed);
+  const group = new THREE.Group();
+
+  const arcSpan = rng.range(Math.PI * 0.55, Math.PI * 1.15);
+  const radius = 1.0 * scale;
   const shape = new THREE.Shape();
-  const innerR = scale * 0.42;
-  const outerR = scale;
-  for (let i = 0; i < points * 2; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
-    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+
+  const arcSteps = 14;
+  for (let i = 0; i <= arcSteps; i++) {
+    const t = i / arcSteps;
+    const angle = -arcSpan * 0.5 + t * arcSpan;
+    const ridge = 1.0 + 0.025 * Math.sin(angle * 28.0);
+    const x = Math.cos(angle) * radius * ridge;
+    const y = Math.sin(angle) * radius * ridge;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+
+  const breakSteps = 6;
+  const endAngle = arcSpan * 0.5;
+  const startAngle = -arcSpan * 0.5;
+  const pEnd = new THREE.Vector2(Math.cos(endAngle) * radius, Math.sin(endAngle) * radius);
+  const pStart = new THREE.Vector2(Math.cos(startAngle) * radius, Math.sin(startAngle) * radius);
+
+  for (let i = 1; i < breakSteps; i++) {
+    const t = i / breakSteps;
+    const pt = new THREE.Vector2().lerpVectors(pEnd, pStart, t);
+    const perp = new THREE.Vector2(-(pStart.y - pEnd.y), pStart.x - pEnd.x).normalize();
+    const jag = rng.range(-0.14, 0.14) * radius * Math.sin(t * Math.PI);
+    pt.addScaledVector(perp, jag);
+    shape.lineTo(pt.x, pt.y);
   }
   shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: scale * 0.3,
+
+  const waferThickness = 0.15 * scale;
+  const creamThickness = 0.12 * scale;
+
+  const waferGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: waferThickness,
     bevelEnabled: true,
-    bevelThickness: scale * 0.06,
-    bevelSize: scale * 0.06,
+    bevelThickness: 0.02 * scale,
+    bevelSize: 0.02 * scale,
     bevelSegments: 2,
   });
-  geo.center();
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, makeTrinketMat()));
-  return g;
-}
+  waferGeo.rotateX(-Math.PI / 2);
 
-function buildGem(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(scale, 0), makeTrinketMat()));
-  return g;
-}
+  const bottomWafer = new THREE.Mesh(waferGeo, biscuitMat);
+  group.add(bottomWafer);
 
-function buildChain(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  const mat = makeTrinketMat();
-  for (let i = 0; i < 4; i++) {
-    const link = new THREE.Mesh(
-      new THREE.TorusGeometry(scale * 0.35, scale * 0.1, 12, 24),
-      mat,
+  const creamGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: creamThickness,
+    bevelEnabled: true,
+    bevelThickness: 0.025 * scale,
+    bevelSize: -0.04 * scale,
+    bevelSegments: 2,
+  });
+  creamGeo.rotateX(-Math.PI / 2);
+
+  const creamMesh = new THREE.Mesh(creamGeo, creamMat);
+  creamMesh.position.set(
+    rng.range(-0.03, 0.03) * scale,
+    waferThickness * 0.95,
+    rng.range(-0.03, 0.03) * scale
+  );
+  group.add(creamMesh);
+
+  if (rng.next() > 0.42) {
+    const topWafer = new THREE.Mesh(waferGeo, biscuitMat);
+    topWafer.position.set(
+      rng.range(-0.06, 0.06) * scale,
+      waferThickness + creamThickness * 0.85,
+      rng.range(-0.06, 0.06) * scale
     );
-    link.position.x = (i - 1.5) * scale * 0.55;
-    link.rotation.y = i % 2 === 0 ? 0 : Math.PI / 2;
-    g.add(link);
+    topWafer.rotation.y = rng.range(-0.22, 0.22);
+    group.add(topWafer);
   }
-  return g;
+
+  return group;
 }
 
-function buildNote(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  const mat = makeTrinketMat();
+// ============================================================================
+// MAIN BUILD & ANIMATION EXPORTS
+// ============================================================================
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(scale * 0.5, 20, 20), mat);
-  head.scale.set(1, 0.7, 1);
-  head.position.set(-scale * 0.3, -scale * 0.6, 0);
-  g.add(head);
-
-  const stem = new THREE.Mesh(
-    new THREE.CylinderGeometry(scale * 0.07, scale * 0.07, scale * 1.8, 12),
-    mat,
-  );
-  stem.position.set(scale * 0.15, 0, 0);
-  g.add(stem);
-
-  const flag = new THREE.Mesh(
-    new THREE.TorusGeometry(scale * 0.4, scale * 0.09, 8, 16, Math.PI * 0.9),
-    mat,
-  );
-  flag.position.set(scale * 0.45, scale * 0.65, 0);
-  flag.rotation.z = -Math.PI / 2;
-  g.add(flag);
-
-  return g;
-}
-
-function buildRibbon(scale: number): THREE.Group {
-  const points: THREE.Vector3[] = [];
-  for (let i = 0; i <= 60; i++) {
-    const t = i / 60;
-    points.push(new THREE.Vector3(
-      Math.sin(t * Math.PI * 5) * scale * 0.35,
-      (t - 0.5) * scale * 2.2,
-      Math.cos(t * Math.PI * 5) * scale * 0.35,
-    ));
-  }
-  const curve = new THREE.CatmullRomCurve3(points);
-  const geo = new THREE.TubeGeometry(curve, 80, scale * 0.11, 10, false);
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, makeTrinketMat()));
-  return g;
-}
-
-function buildBall(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.SphereGeometry(scale, 32, 24), makeTrinketMat()));
-  return g;
-}
-
-function buildCapsule(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(
-    new THREE.CapsuleGeometry(scale * 0.4, scale * 1.1, 12, 20),
-    makeTrinketMat(),
-  ));
-  return g;
-}
-
-function buildCubeCluster(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  const mat = makeTrinketMat();
-  const s = scale * 0.55;
-  const offs: Array<[number, number, number]> = [
-    [-s * 0.6, -s * 0.6, -s * 0.6],
-    [s * 0.6, -s * 0.6, s * 0.6],
-    [-s * 0.6, s * 0.6, s * 0.6],
-    [s * 0.6, s * 0.6, -s * 0.6],
-  ];
-  for (const [x, y, z] of offs) {
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), mat);
-    cube.position.set(x, y, z);
-    g.add(cube);
-  }
-  return g;
-}
-
-function buildSaturn(scale: number): THREE.Group {
-  const g = new THREE.Group();
-  const mat = makeTrinketMat();
-  g.add(new THREE.Mesh(new THREE.SphereGeometry(scale * 0.55, 32, 24), mat));
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(scale * 0.95, scale * 0.08, 12, 48),
-    mat,
-  );
-  ring.rotation.x = Math.PI / 2;
-  g.add(ring);
-  return g;
-}
-
-function buildFlatHeart(scale: number): THREE.Group {
-  const shape = new THREE.Shape();
-  const s = scale;
-  shape.moveTo(0, s * 0.4);
-  shape.bezierCurveTo(s * 0.6, s * 0.9, s * 1.2, s * 0.2, 0, -s * 0.7);
-  shape.bezierCurveTo(-s * 1.2, s * 0.2, -s * 0.6, s * 0.9, 0, s * 0.4);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: scale * 0.35,
-    bevelEnabled: true,
-    bevelThickness: scale * 0.05,
-    bevelSize: scale * 0.05,
-    bevelSegments: 2,
-  });
-  geo.center();
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, makeTrinketMat()));
-  return g;
-}
-
-function buildSpikyStar(scale: number): THREE.Group {
-  return buildStar(scale, 6);
-}
-
-// ---- The donut ----
 export function buildKpop(): THREE.Group {
   const root = new THREE.Group();
+  root.name = "oreo-chocolate-donut-scene";
 
-  // ---- Neon grid floors ----
-  const gridCyan = makeNeonGrid({
-    size: 24, divisions: 48, color: 0x33eeff, opacity: 0.55, y: -1.9,
+  const rng = new SeededRandom(4242);
+
+  // ---- 1. Matériaux sans éclairage ni reflet (MeshBasicMaterial uniquement) ----
+  const chocolateDoughMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    map: createBakedChocolateTexture(),
   });
-  gridCyan.name = "kpop-grid-cyan";
-  root.add(gridCyan);
 
-  const gridPink = makeNeonGrid({
-    size: 18, divisions: 36, color: 0xff44aa, opacity: 0.30, y: -1.6,
+  const creamCheeseMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    map: createCreamCheeseTexture(),
   });
-  gridPink.name = "kpop-grid-pink";
-  root.add(gridPink);
 
-  // ---- Base wireframe ----
-  const baseWireGeo = makeWireframeTorus(R, TUBE, 32, 64, 0xff2288, 0x33eeff);
-  const baseWire = new THREE.Mesh(
-    baseWireGeo,
-    new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.9,
-    }),
-  );
-  root.add(baseWire);
-
-  // ---- Dark solid inner torus ----
-  const baseSolidGeo = new THREE.TorusGeometry(R, TUBE * 0.97, 32, 64);
-  baseSolidGeo.rotateX(Math.PI / 2);
-  baseSolidGeo.scale(1, DOUGH_FLAT, 1);
-  root.add(new THREE.Mesh(
-    baseSolidGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0x0a0212,
-      transparent: true,
-      opacity: 0.85,
-    }),
-  ));
-
-  // ---- Frosting wireframe (slightly larger) ----
-  const frostWireGeo = makeWireframeTorus(R, TUBE + 0.05, 24, 48, 0x33eeff, 0xbb44ff);
-  root.add(new THREE.Mesh(
-    frostWireGeo,
-    new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.55,
-    }),
-  ));
-
-  // ---- Scan pulse ring ----
-  const scanGeo = new THREE.TorusGeometry(R, TUBE * 1.02, 8, 128);
-  scanGeo.rotateX(Math.PI / 2);
-  scanGeo.scale(1, DOUGH_FLAT, 1);
-  const scanPulse = new THREE.Mesh(
-    scanGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.6,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-  );
-  scanPulse.name = "kpop-scan";
-  root.add(scanPulse);
-
-  // ---- Orbiting trinkets ----
-  const trinketGroup = new THREE.Group();
-  const builders = [
-    buildHeart, buildStar, buildChain, buildGem,
-    buildNote, buildRibbon, buildBall, buildCapsule,
-    buildCubeCluster, buildSaturn, buildFlatHeart, buildSpikyStar,
-  ];
-
-  builders.forEach((builder, i) => {
-    const t = builder(0.11 + Math.random() * 0.05);
-
-    const theta = (i / builders.length) * Math.PI * 2 + Math.random() * 0.3;
-    const phi = (Math.random() - 0.5) * Math.PI * 0.8;
-    const radius = 1.85 + Math.random() * 0.5;
-
-    t.userData = {
-      theta,
-      phi,
-      radius,
-      speed: 0.10 + Math.random() * 0.16,
-      spinX: (Math.random() - 0.5) * 1.4,
-      spinY: (Math.random() - 0.5) * 1.4,
-      spinZ: (Math.random() - 0.5) * 1.4,
-      bobAmp: 0.03 + Math.random() * 0.06,
-      bobSpeed: 0.5 + Math.random() * 0.8,
-      bobPhase: Math.random() * Math.PI * 2,
-    };
-
-    t.position.set(
-      Math.cos(theta) * Math.cos(phi) * radius,
-      Math.sin(phi) * radius * 0.75,
-      Math.sin(theta) * Math.cos(phi) * radius,
-    );
-
-    trinketGroup.add(t);
+  const oreoBiscuitTex = createOreoBiscuitTexture();
+  const oreoBiscuitMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    map: oreoBiscuitTex,
   });
-  trinketGroup.name = "kpop-trinkets";
-  root.add(trinketGroup);
+
+  const oreoCreamMat = new THREE.MeshBasicMaterial({
+    color: 0xd8d2c8, // crème terne, pas blanc lumineux
+  });
+
+  const fineCrumbMat = new THREE.MeshBasicMaterial({
+    color: 0x1a110d,
+    map: oreoBiscuitTex,
+  });
+
+  // ---- 2. Hero Donut Assembly ----
+  const donutHero = new THREE.Group();
+  donutHero.name = "oreo-donut-hero";
+  donutHero.rotation.x = 0.26;
+  root.add(donutHero);
+
+  const donutGeo = buildOrganicDonutGeometry(128, 64);
+  const donutMesh = new THREE.Mesh(donutGeo, chocolateDoughMat);
+  donutMesh.name = "chocolate-dough";
+  donutHero.add(donutMesh);
+
+  const frostingGeo = buildCreamCheeseFrostingGeometry(160, 44);
+  const frostingMesh = new THREE.Mesh(frostingGeo, creamCheeseMat);
+  frostingMesh.name = "cream-cheese-frosting";
+  donutHero.add(frostingMesh);
+
+  // ---- 3. Multi-Scale Oreo Cookie Decoration System ----
+  const oreoSystem = new THREE.Group();
+  oreoSystem.name = "oreo-toppings";
+  donutHero.add(oreoSystem);
+
+  const pos = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const scaleVec = new THREE.Vector3();
+  const mat4 = new THREE.Matrix4();
+
+  const placedChunkPositions: THREE.Vector3[] = [];
+
+  const largeFragmentCount = 11;
+  for (let i = 0; i < largeFragmentCount; i++) {
+    let attempts = 0;
+    let valid = false;
+
+    while (!valid && attempts < 25) {
+      attempts++;
+      const baseU = (i / largeFragmentCount) * Math.PI * 2 + rng.range(-0.32, 0.32);
+      const s = rng.range(0.24, 0.76);
+      sampleFrostingAnchor(baseU, s, pos, normal);
+
+      valid = true;
+      for (const existing of placedChunkPositions) {
+        if (existing.distanceTo(pos) < 0.34) {
+          valid = false;
+          break;
+        }
+      }
+    }
+
+    placedChunkPositions.push(pos.clone());
+
+    const fragScale = rng.range(0.16, 0.23);
+    const fragment = buildOreoSandwichFragment(900 + i * 37, fragScale, oreoBiscuitMat, oreoCreamMat);
+
+    fragment.position.copy(pos).addScaledVector(normal, -0.008);
+
+    quat.setFromUnitVectors(up, normal);
+    fragment.quaternion.copy(quat);
+    fragment.rotateY(rng.range(0, Math.PI * 2));
+    fragment.rotateX(rng.range(-0.48, 0.48));
+    fragment.rotateZ(rng.range(-0.42, 0.42));
+
+    oreoSystem.add(fragment);
+  }
+
+  const mediumCrumbCount = 165;
+  const mediumGeo = buildCrumbChunkGeometry(505, 0.58);
+  const mediumInstanced = new THREE.InstancedMesh(mediumGeo, oreoBiscuitMat, mediumCrumbCount);
+  mediumInstanced.name = "oreo-medium-chunks";
+
+  for (let i = 0; i < mediumCrumbCount; i++) {
+    const u = rng.next() * Math.PI * 2;
+    const s = THREE.MathUtils.clamp(0.5 + rng.gaussian() * 0.22, 0.05, 0.95);
+    sampleFrostingAnchor(u, s, pos, normal);
+
+    const sx = rng.range(0.026, 0.056);
+    const sy = rng.range(0.016, 0.036);
+    const sz = rng.range(0.026, 0.054);
+
+    pos.addScaledVector(normal, sy * 0.35);
+
+    quat.setFromUnitVectors(up, normal);
+    euler.set(rng.range(-0.6, 0.6), rng.range(0, Math.PI * 2), rng.range(-0.6, 0.6));
+    quat.multiply(new THREE.Quaternion().setFromEuler(euler));
+
+    scaleVec.set(sx, sy, sz);
+    mat4.compose(pos, quat, scaleVec);
+    mediumInstanced.setMatrixAt(i, mat4);
+  }
+  mediumInstanced.instanceMatrix.needsUpdate = true;
+  oreoSystem.add(mediumInstanced);
+
+  const fineCrumbCount = 540;
+  const fineGeo = buildCrumbChunkGeometry(707, 0.72);
+  const fineInstanced = new THREE.InstancedMesh(fineGeo, fineCrumbMat, fineCrumbCount);
+  fineInstanced.name = "oreo-fine-crumbs";
+
+  for (let i = 0; i < fineCrumbCount; i++) {
+    const u = rng.next() * Math.PI * 2;
+    const s = rng.range(0.03, 0.97);
+    sampleFrostingAnchor(u, s, pos, normal);
+
+    const r = rng.range(0.007, 0.021);
+    pos.addScaledVector(normal, r * 0.3);
+
+    euler.set(rng.range(0, Math.PI), rng.range(0, Math.PI), rng.range(0, Math.PI));
+    quat.setFromEuler(euler);
+    scaleVec.set(r * rng.range(0.8, 1.3), r * rng.range(0.6, 1.1), r * rng.range(0.8, 1.3));
+
+    mat4.compose(pos, quat, scaleVec);
+    fineInstanced.setMatrixAt(i, mat4);
+  }
+  fineInstanced.instanceMatrix.needsUpdate = true;
+  oreoSystem.add(fineInstanced);
 
   return root;
 }
 
 export function animateKpop(root: THREE.Group, elapsed: number, _dt: number): void {
-  // Scan pulse
-  const scan = root.getObjectByName("kpop-scan") as THREE.Mesh | undefined;
-  if (scan) {
-    const phase = (elapsed * 0.6) % 1;
-    const s = 1 + phase * 0.15;
-    scan.scale.set(s, s, s);
-    (scan.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.7 * (1 - phase));
-  }
-
-  // Trinket orbits
-  const trinkets = root.getObjectByName("kpop-trinkets");
-  if (trinkets) {
-    for (const t of trinkets.children) {
-      const u = t.userData;
-      const a = u.theta + elapsed * u.speed;
-      t.position.x = Math.cos(a) * Math.cos(u.phi) * u.radius;
-      t.position.y =
-        Math.sin(u.phi) * u.radius * 0.75 +
-        Math.sin(elapsed * u.bobSpeed + u.bobPhase) * u.bobAmp;
-      t.position.z = Math.sin(a) * Math.cos(u.phi) * u.radius;
-      t.rotation.x += u.spinX * 0.016;
-      t.rotation.y += u.spinY * 0.016;
-      t.rotation.z += u.spinZ * 0.016;
-    }
-  }
-
-  // Grid parallax
-  const cyan = root.getObjectByName("kpop-grid-cyan");
-  if (cyan) {
-    cyan.position.x = Math.sin(elapsed * 0.15) * 0.3;
-    cyan.position.z = Math.cos(elapsed * 0.12) * 0.3;
-  }
-  const pink = root.getObjectByName("kpop-grid-pink");
-  if (pink) {
-    pink.position.x = Math.sin(elapsed * 0.18 + 1.0) * 0.5;
-    pink.position.z = Math.cos(elapsed * 0.15 + 1.0) * 0.5;
+  const donutHero = root.getObjectByName("oreo-donut-hero");
+  if (donutHero) {
+    donutHero.rotation.y = elapsed * 0.28;
+    donutHero.position.y = Math.sin(elapsed * 1.15) * 0.045;
+    donutHero.rotation.x = 0.26 + Math.sin(elapsed * 0.75) * 0.035;
+    donutHero.rotation.z = Math.cos(elapsed * 0.62) * 0.025;
   }
 }
